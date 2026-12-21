@@ -246,26 +246,117 @@ AI 연결 성공과 사건 설명 성공을 구분한다.
 
 ## 10. 장애 확인 및 복구
 
-| 오류 또는 상황 | 확인 및 복구 방법 |
-|---|---|
-| Node.js 버전 불일치 | node --version 확인 후 Node.js 24 경로 적용 |
-| 포트 사용 중 | 다른 프로그램을 유지하고 다른 포트 지정 |
-| 서버 시작 실패 | 실행 폴더, Node.js 버전, 실행 창 오류 확인 |
-| ENGINE_NOT_CONNECTED | 기존 서버 및 연결 어댑터 확인 |
-| NATIVE_HOST_DISABLED | npm start 대신 start-alekov.ps1 사용 |
-| 실행 도구에서도 연결 불가 | 시작 틀 0.2.21 및 제공 업데이트 안내 확인 |
-| WB_CLCO_AUTH_REQUIRED | 로그인 및 승인 상태 확인 |
-| WB_CLCO_ACCESS_BLOCKED | 담당자에게 앱 권한 확인 |
-| ON_AI_MODEL_LIST_EMPTY | 모델 목록 점검 결과 확인 |
-| TIMEOUT | 성공으로 처리하지 않고 수동 재조회 |
-| NETWORK_ERROR | 네트워크 확인 후 수동 재시도 |
-| CANCELLED | 취소된 요청을 성공으로 표시하지 않음 |
-| ACTION_CONFIRMATION_EXPIRED | 조치 준비부터 다시 확인 |
-| ACTION_RESULT_UNVERIFIED | 원천 결과만 재조회, 중복 집행 금지 |
-| PROJECT_NOT_CONFIGURED | 운영자의 조회 대상 설정 필요 |
-| CONTRACT_MISMATCH | 응답 계약 확인, 확인 불가 상태 유지 |
+### 10.1 실행 도구
 
-오류 해결을 위해 인증이나 권한 검증을 우회하지 않는다.
+| 증상 | 원인 | 학생 조치 | 재시도 조건 |
+|---|---|---|---|
+| Node.js 없음 또는 버전 불일치 | 지원 버전 불일치 | Node.js 22~24, 기준 24.19.0 적용 후 새 PowerShell 실행 | 버전 확인 뒤 |
+| 포트 5189 사용 중 | 포트 충돌 | 기존 프로그램을 종료하지 않고 -Port 5190 지정 | 변경 뒤 |
+| 앱 폴더가 아님 | 실행 위치 오류 | 실제 on-client 폴더에서 실행 | 경로 확인 뒤 |
+| 서버 시작 시간 초과 | 서버 응답 지연 | 실행 창 메시지와 도움정보를 강사에게 전달 | 원인 확인 뒤 |
+
+### 10.2 SDP 및 보안 기록 연결
+
+| 코드 | 원인 | 학생 조치 | 운영자 확인 |
+|---|---|---|---|
+| ENGINE_NOT_CONNECTED | 기존 서버 연결 없음 | -SdpHostConfig 지정 여부 확인 | SDP 설정 발급 |
+| ENGINE_RESULT_UNVERIFIED | 서버 응답 확인 불가 | 도움정보를 담당자에게 전달 | relay 및 설정 |
+| SUBJECT_SCOPE_UNVERIFIED | 사용자와 사건 범위 확인 불가 | SDP 설정 확인 | 등록부 및 세션 |
+| CONTRACT_MISMATCH | 응답 형식, coverage 또는 확인 시각 오류 | 다시 불러오기 한 번 | relay 버전 및 시계 |
+
+SDP 설정을 발급받은 경우에만 다음과 같이 실행한다.
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1 -SdpHostConfig "C:\AlekovPrivate\sdp-host.json"
+
+경로는 예시이며 운영자가 안내한 실제 절대 경로를 사용한다.
+개인 설정과 인증서는 프로젝트 및 Git 밖에 보관한다.
+설정 발급 전에는 미연결을 정상적인 연결 성공으로 보지 않는다.
+
+### 10.3 계정 연결 확인
+
+| 코드 | 학생 조치 |
+|---|---|
+| NATIVE_HOST_DISABLED, NATIVE_LOGIN_NOT_MOUNTED | 실행 도구 사용 여부 및 Demo, NoNativeHost 옵션 확인 |
+| NATIVE_LOGIN_PENDING, NATIVE_LOGIN_STATUS_ONLY | 포털 번호 확인 후 로그인 확인 완료 |
+| NATIVE_HOST_EXPIRED, NATIVE_LOGIN_EXPIRED_LOCAL | 계정 연결 취소 후 새로 시작 |
+| NATIVE_HOST_CONTEXT_CHANGED | 같은 계정 확인 후 취소하고 새로 시작 |
+| NATIVE_HOST_BUSY, NATIVE_LOGIN_SERVER_STARTING | 계정 연결 취소 또는 현재 로그인 확인 |
+| NATIVE_HOST_TIMEOUT, NATIVE_LOGIN_CLIENT_TIMEOUT, NATIVE_LOGIN_NETWORK | 앱과 인터넷 연결 확인 후 현재 로그인 확인 먼저 수행 |
+| NATIVE_HOST_UNVERIFIED, NATIVE_HOST_OUTCOME_UNKNOWN, NATIVE_LOGIN_UNVERIFIED | 현재 로그인 확인 한 번, 계속되면 담당자에게 도움정보 전달 |
+| NATIVE_LOGIN_LOCAL_RESET, NATIVE_HOST_CANCELLED, NATIVE_LOGIN_CANCELLED | 서버 연결 취소로 단정하지 않고 현재 로그인 확인 |
+
+자동 설정 준비에 실패하면 기존 프로젝트를 보존하고
+담당자에게 문의한다. 설정 파일을 임의로 만들지 않는다.
+
+### 10.4 AI 앱 승인
+
+| 코드 | 학생 조치 |
+|---|---|
+| ALEKOV_CONNECT_NOT_MOUNTED, ALEKOV_CONNECT_UNAVAILABLE | 새 배포본 및 운영자 안내 확인 |
+| ALEKOV_CONNECT_EXPIRED, ALEKOV_CONNECT_NOT_FOUND | 이미 승인했으면 상태 다시 확인, 아니면 연결 취소 후 새로 시작 |
+| ALEKOV_CONNECT_REJECTED | 승인 계정과 현재 로그인 계정 확인 |
+| ALEKOV_CONNECT_CONTEXT_CHANGED, ALEKOV_CONNECT_CONTEXT_UNVERIFIED | 계정 연결부터 다시 확인 |
+| ALEKOV_CONNECT_BUSY | 진행 중 요청을 취소한 뒤 다시 시작 |
+| ALEKOV_CONNECT_NETWORK, ALEKOV_CONNECT_CLIENT_TIMEOUT, ALEKOV_CONNECT_DEADLINE | 앱 실행 확인 후 상태 다시 확인 한 번 |
+| ALEKOV_CONNECT_STORAGE_UNVERIFIED, ALEKOV_CONNECT_OUTCOME_UNKNOWN, ALEKOV_CONNECT_RESPONSE_INVALID | 연결 도움정보 보기 후 담당자에게 전달 |
+
+취소 결과가 확인 불가이면 취소 성공으로 보지 않는다.
+상태 다시 확인으로 서버의 현재 상태를 확인한다.
+
+계정 연결과 AI 앱 승인은 서로 다른 절차다.
+화면의 승인 기한은 이번 연결 요청의 기한이다.
+
+### 10.5 AI 연결 점검
+
+| 코드 | 학생 조치 | 운영자 확인 |
+|---|---|---|
+| ON_AI_PROVISIONING_PENDING | 계정 연결과 앱 승인 확인 | 앱 권한 발급 및 게이트 반영 |
+| ON_AI_MODEL_LIST_EMPTY | 담당자에게 알림 | 앱 모델 허용 설정 |
+| ON_AI_AUTHORIZATION_CHANGED | 담당자에게 현재 권한 확인 | 권한 변경 이력 |
+| WB_CLCO_AUTH_REQUIRED | 계정 연결과 앱 승인 확인 | 앱 자격 상태 |
+| WB_CLCO_ACCESS_BLOCKED | 담당자에게 문의 | 이용 권한 및 차단 상태 |
+| WB_CLCO_SESSION_CLOSED | 이용 시간 확인 | 개방 시간 |
+| WB_CLCO_COHORT_BUDGET_EXHAUSTED, WB_CLCO_LIMIT_REACHED | 담당자에게 문의 | 사용량 및 한도 |
+| WB_CLCO_RATE_LIMITED | 잠시 기다린 후 직접 다시 요청 | 해당 없음 |
+| WB_CLCO_TIMEOUT, WB_CLCO_NETWORK_ERROR, WB_CLCO_SERVER_UNAVAILABLE | 인터넷 확인 후 직접 재시도 | 게이트 상태 |
+| WB_CLCO_INVALID_RESPONSE | 담당자에게 문의 | 게이트 응답 및 버전 |
+| MODEL_NOT_CONFIGURED | 담당자에게 문의 | 승인 모델 설정 |
+
+권한 및 설정 오류는 담당자가 원인을 해결한 뒤 재시도한다.
+현재 API 연결 점검은 모델 목록 확인이며 사건 설명 성공이 아니다.
+
+### 10.6 조치 및 패키지 조회
+
+- ACTION_CONFIRMATION_EXPIRED: 기존 준비로 집행하지 않는다.
+- ACTION_RESULT_UNVERIFIED: 원천 결과만 재조회한다.
+- 조치 결과 미확인 상태에서 중복 집행하지 않는다.
+- PROJECT_NOT_CONFIGURED: 운영자의 조회 대상 설정을 확인한다.
+- ON_PROJECT_DIRECTORY는 조회할 프로젝트의 절대 경로다.
+- ON_APPROVED_PUBLIC_PACKAGES는 운영자가 승인한 공개 패키지 목록이다.
+- 승인 목록이 비어 있으면 외부 미조회가 정상이다.
+- package-lock.json이 없는 현재 환경에서 정확한 설치 버전 대조 성공을 주장하지 않는다.
+- 설치 패키지 조회와 패키지 조회 취소는 수동으로 수행한다.
+- 부분 실패와 취약점 미발견을 구분한다.
+
+### 10.7 공통 복구 및 담당자 전달
+
+연결 없음, 예제, 승인 대기, 확인 불가를 연결 성공으로 보지 않는다.
+정상 응답 0건은 조회 실패와 구분한다.
+
+자동 재시도하지 않으며 동일 요청을 연속해서 누르지 않는다.
+도움정보 불러오기 또는 연결 도움정보 보기로 내용을 확인한다.
+학생 진단 정보는 도움정보 복사 버튼으로 직접 복사한다.
+필요한 요청 식별자, 버전, 확인 시각, 안전한 오류 코드만 전달한다.
+
+비밀번호, 토큰, JWT, API 키, 인증서 및 설정 원문은 전달하지 않는다.
+Workbench 열쇠를 복사하지 않는다.
+연결 실패를 이유로 프로젝트를 삭제하거나 초기화하지 않는다.
+
+근거 문서:
+- docs/CONNECTION_TROUBLESHOOT.md
+- docs/AI_SETUP_GUIDE.md
+- public/ai-connect.mjs
+- public/app.js
 
 ## 11. 검증 기록
 
