@@ -816,7 +816,12 @@ export function createStudentView() {
         return node;
       };
 
-      add('h3', 'AI 사건 설명');
+      add('h3', 'AI 사건 설명(참고용)');
+
+      if (explanation?.status !== 'error' && event == null) {
+        add('p', '보안 기록에서 기록을 먼저 고르세요.');
+        return root;
+      }
 
       if (explanation?.status === 'idle') {
         add('p', '사건 설명은 아직 실행하지 않았습니다.');
@@ -832,17 +837,180 @@ export function createStudentView() {
           return root;
         }
 
+        const data = explanation.data;
+
+        const reject = (reason) => {
+          add('p', 'AI 설명 사용 불가: ' + reason);
+          add('p', '기존 보안 기록은 그대로 유지됩니다.');
+          return root;
+        };
+
+        if (!Array.isArray(event.evidence) ||
+            event.evidence.length === 0 ||
+            !Array.isArray(data.evidenceIds) ||
+            data.evidenceIds.length === 0) {
+          return reject('근거 부족: 인용할 사건 근거가 없습니다.');
+        }
+
+        const evidenceMap = new Map();
+
+        for (const item of event.evidence) {
+          if (typeof item?.id !== 'string' ||
+              !item.id ||
+              typeof item.text !== 'string' ||
+              !item.text.trim() ||
+              evidenceMap.has(item.id)) {
+            return reject('원본 사건 근거 확인 불가');
+          }
+
+          evidenceMap.set(item.id, item.text);
+        }
+
+        const citedIds = new Set(data.evidenceIds);
+
+        if (citedIds.size !== data.evidenceIds.length) {
+          return reject('중복된 근거 ID가 있습니다.');
+        }
+
+        if (data.evidenceIds.some(id => !evidenceMap.has(id))) {
+          return reject('근거 불일치: 현재 사건에 존재하지 않는 근거 ID가 포함되어 있습니다.');
+        }
+
+        if (citedIds.size !== evidenceMap.size) {
+          return reject('근거 부족: 현재 사건의 근거가 모두 인용되지 않았습니다.');
+        }
+
+        if (data.executed !== false) {
+          return reject('조치 실행 여부가 올바르지 않습니다. 이미 실행했다고 응답한 설명은 사용할 수 없습니다.');
+        }
+
+        if (data.requiresHumanConfirmation !== true) {
+          return reject('사람 확인이 필요한 조치 제안인지 확인할 수 없습니다.');
+        }
+
+        if (!Array.isArray(data.proposals) ||
+            !Array.isArray(event.supportedActions)) {
+          return reject('조치 제안 또는 지원 조치 정보 확인 불가');
+        }
+
+        for (const proposal of data.proposals) {
+          if (typeof proposal?.action !== 'string' ||
+              !event.supportedActions.includes(proposal.action)) {
+            return reject('현재 사건에서 지원하지 않는 조치가 포함되어 있습니다.');
+          }
+
+          if (typeof proposal.reason !== 'string' ||
+              !proposal.reason.trim()) {
+            return reject('조치 제안 이유 확인 불가');
+          }
+
+          if (!Array.isArray(proposal.evidenceIds) ||
+              proposal.evidenceIds.length === 0 ||
+              new Set(proposal.evidenceIds).size !== proposal.evidenceIds.length ||
+              proposal.evidenceIds.some(id => !evidenceMap.has(id))) {
+            return reject('조치 제안의 근거가 현재 사건과 일치하지 않습니다.');
+          }
+        }
+
         root.setAttribute('data-student-explanation-event', event.id);
 
         add('p', '사건 ID: ' + event.id);
+        add('h4', 'AI 요약(참고용)');
         add('p', explanation.data.summary);
+
+        add('h4', '인용한 사건 근거');
+
+        const evidenceList = document.createElement('ul');
+
+        for (const id of data.evidenceIds) {
+          const item = document.createElement('li');
+          item.textContent = id + ' — ' + evidenceMap.get(id);
+          evidenceList.appendChild(item);
+        }
+
+        root.appendChild(evidenceList);
+
+        add('h4', '현재 사건의 적용 규칙');
+
+        if (!Array.isArray(event.rules)) {
+          add('p', '규칙 정보 확인 불가');
+        } else if (event.rules.length === 0) {
+          add('p', '제공된 규칙 없음');
+        } else {
+          const ruleList = document.createElement('ul');
+
+          for (const rule of event.rules) {
+            const item = document.createElement('li');
+            item.textContent =
+              typeof rule?.id === 'string' &&
+              typeof rule?.text === 'string'
+                ? rule.id + ' — ' + rule.text
+                : '규칙 정보 확인 불가';
+
+            ruleList.appendChild(item);
+          }
+
+          root.appendChild(ruleList);
+        }
+
+        add('h4', '확인되지 않은 현재 상태');
+
+        const stateLabels = {
+          access: '접속',
+          session: '세션',
+          device: '기기'
+        };
+
+        const unknownList = document.createElement('ul');
+
+        for (const [key, label] of Object.entries(stateLabels)) {
+          const value = event.state?.[key];
+
+          if (value === 'unknown' || value == null) {
+            const item = document.createElement('li');
+
+            item.textContent = label +
+              (value === 'unknown'
+                ? ': 확인 불가(unknown)'
+                : ': 확인 불가(자료 없음)');
+
+            unknownList.appendChild(item);
+          }
+        }
+
+        if (unknownList.childElementCount === 0) {
+          add('p', '없음');
+        } else {
+          root.appendChild(unknownList);
+        }
+
+        add('p', '확인 불가 상태는 정상 또는 안전을 의미하지 않습니다.');
         add('p', 'AI 설명은 참고용이며 원본 보안 기록과 구분됩니다.');
 
         if (explanation.mode === 'demo') {
           add('p', '예제 설명(demo) · 실제 AI 호출 결과 아님');
         }
 
-        add('p', '조치는 자동으로 실행하지 않습니다.');
+        add('h4', 'AI 조치 제안(미실행)');
+
+        if (data.proposals.length === 0) {
+          if (event.supportedActions.length === 0) {
+            add('p', '연동 시스템이 지원하는 조치가 없어 제안이 없습니다(정상).');
+          } else {
+            add('p', 'AI가 현재 사건에 대해 제안한 조치가 없습니다.');
+          }
+        } else {
+          for (const proposal of data.proposals) {
+            add('h5', '제안 조치: ' + proposal.action);
+            add('p', '제안 이유: ' + proposal.reason);
+            add('p', '근거 ID: ' + proposal.evidenceIds.join(', '));
+            add('p', '사람 확인이 필요하며 실행되지 않았습니다.');
+          }
+        }
+
+        add('p', '실행 상태: 미실행(executed: false)');
+        add('p', '사람 확인 필요(requiresHumanConfirmation: true)');
+        add('p', 'AI 설명과 제안만으로 보안 조치가 실행되지는 않습니다.');
       } else if (explanation?.status === 'error') {
         const messages = {
           ON_AI_PROVISIONING_PENDING: '앱 이용 권한 준비 중입니다. 담당자에게 확인하세요.',
@@ -864,8 +1032,8 @@ export function createStudentView() {
           ON_AI_MODEL_LIST_EMPTY: '허용된 AI 모델이 없습니다.',
           ON_AI_AUTHORIZATION_CHANGED: 'AI 이용 권한이 변경됐습니다.',
           SUBJECT_SCOPE_UNVERIFIED: '현재 계정과 사건의 연결을 확인할 수 없습니다.',
-          ON_AI_INVALID_INPUT: '설명에 필요한 사건 정보를 확인할 수 없습니다.',
-          ON_AI_INVALID_OUTPUT: 'AI 설명 응답 형식을 확인할 수 없습니다.',
+          ON_AI_INVALID_INPUT: '근거 부족 또는 사건 정보 확인 불가: 설명에 필요한 사건 근거와 규칙을 확인할 수 없습니다.',
+          ON_AI_INVALID_OUTPUT: 'AI 설명 사용 불가: 응답 형식, 근거 ID 또는 조치 정보가 현재 기록과 일치하지 않습니다.',
           NATIVE_HOST_DISABLED: '앱 실행 도구를 확인하세요.',
           AI_REQUEST_UNVERIFIED: 'AI 설명 결과를 확인할 수 없습니다.'
         };
