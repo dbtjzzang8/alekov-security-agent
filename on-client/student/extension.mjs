@@ -1055,6 +1055,229 @@ export function createStudentView() {
 
       return root;
     },
-    renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
+    renderAction({
+      status, event, actionId, target, receipt,
+      observation, message, confirmationExpiresAt, error
+    } = {}) {
+      const root = document.createElement('section');
+
+      const add = (tag, text) => {
+        const node = document.createElement(tag);
+        node.textContent = text;
+        root.appendChild(node);
+        return node;
+      };
+
+      add('h3', '보안 조치 요청 및 처리 결과');
+
+      const hasValue = value =>
+        (typeof value === 'string' && value.trim().length > 0) ||
+        (typeof value === 'number' && Number.isFinite(value));
+
+      const mismatched =
+        (receipt?.eventId != null &&
+          receipt.eventId !== event?.id) ||
+        (receipt?.actionId != null &&
+          receipt.actionId !== actionId);
+
+      if (mismatched) {
+        add('p', '결과 불명(unknown): 현재 사건 또는 조치와 요청 정보가 일치하지 않습니다.');
+        add('p', '이 응답을 현재 조치의 효과로 인정하지 않습니다.');
+        add('p', '연동 시스템 결과만 재조회하세요.');
+        return root;
+      }
+
+      const confirmed =
+        status === 'succeeded' &&
+        receipt?.superseded !== true &&
+        observation?.effectApplied === true &&
+        typeof observation.observedAt === 'string' &&
+        Number.isFinite(Date.parse(observation.observedAt)) &&
+        typeof receipt?.receiptId === 'string' &&
+        receipt.receiptId.trim().length > 0;
+
+      const field = (label, value) => {
+        if (hasValue(value)) {
+          add('p', label + ': ' + String(value));
+        }
+      };
+
+      const labels = {
+        idle: '아직 미실행(idle)',
+        loading: '조치 준비 또는 결과 조회 중(loading)',
+        prepared: '준비됨·미실행(prepared)',
+        executing: '서버에 전달 중(executing)',
+        pending: '서버 접수·처리 중(pending)',
+        succeeded: confirmed
+          ? '효과 확인(succeeded)'
+          : '결과 불명(unknown)',
+        denied: '연동 시스템 거절(denied)',
+        failed: '연동 시스템 처리 실패(failed)',
+        unknown: '결과 불명(unknown)',
+        expired: '확인 기한 지남(expired)',
+        error: '요청 처리 안 됨(error)'
+      };
+
+      add('p', Object.hasOwn(labels, status)
+        ? labels[status]
+        : '조치 상태 확인 불가');
+
+      switch (status) {
+        case 'idle':
+          add('p', 'AI 조치 제안은 실제 집행 결과가 아닙니다.');
+          break;
+
+        case 'loading':
+          add('p', '현재 결과가 확인되지 않았습니다.');
+          break;
+
+        case 'prepared':
+          add('p', '사람의 확인이 필요합니다. 아직 집행되지 않았습니다.');
+          add('p', '제공 화면에서 대상과 조치를 확인하세요.');
+          break;
+
+        case 'executing':
+          add('p', '서버에 요청을 전달하고 있습니다. 결과는 아직 확인되지 않았습니다.');
+          break;
+
+        case 'pending':
+          add('p', '서버가 요청을 접수했습니다(ACK). 실제 효과는 아직 확인되지 않았습니다.');
+          break;
+
+        case 'succeeded':
+          if (confirmed) {
+            add('p', 'effectApplied: true');
+          } else {
+            add('p', '효과 관측이 확인되지 않았습니다.');
+            add('p', '성공 또는 효과 없음으로 판단하지 마세요.');
+            add('p', '연동 시스템 결과만 재조회하세요.');
+          }
+          break;
+
+        case 'denied':
+        case 'failed':
+          add('p', '연동 시스템의 처리 결과를 확인하세요.');
+          break;
+
+        case 'unknown':
+          add('p', '성공 또는 효과 없음으로 판단하지 마세요.');
+          add('p', '제공 화면의 연동 시스템 결과만 재조회를 이용하세요.');
+          break;
+
+        case 'expired':
+          add('p', '이번 확인 기한이 만료되었습니다. 다시 준비하세요.');
+          break;
+
+        case 'error':
+          add('p', '오류 원인을 확인하세요.');
+          break;
+      }
+
+      if (Array.isArray(event?.supportedActions) &&
+          event.supportedActions.length === 0) {
+        add('p', '연동 시스템이 지원하는 조치가 없습니다. 조치 준비 버튼이 없는 것이 정상입니다.');
+      }
+
+      const actionMessages = {
+        ACTION_UNSUPPORTED: '미지원: 현재 원천의 조치 연결·권한을 확인할 수 없습니다.',
+        ACTION_DENIED: '거절: 현재 원천 정책이 이 조치를 허용하지 않습니다.',
+        ACTION_CONFIRMATION_EXPIRED: '확인 기한 만료: 조치를 다시 준비하고 대상을 확인하세요.',
+        ACTION_CONFIRMATION_INVALID: '조치 확인 정보가 유효하지 않습니다. 다시 준비하세요.',
+        ACTION_SCOPE_CHANGED: '사용자·프로젝트·세션 또는 원천 권한이 변경됐습니다. 현재 기록에서 다시 준비하세요.',
+        ACTION_SCOPE_UNVERIFIED: '현재 사용자와 조치 권한을 확인할 수 없습니다.',
+        SUBJECT_SCOPE_UNVERIFIED: '현재 사용자·프로젝트·세션을 확인할 수 없습니다.',
+        ACTION_SNAPSHOT_CHANGED: '사건 대상·근거·상태가 변경됐습니다. 현재 사건으로 다시 준비하세요.',
+        ACTION_EVENT_UNAVAILABLE: '현재 본인 사건을 확인할 수 없습니다.',
+        ACTION_TIMEOUT: '결과 불명(unknown): 이미 전달된 조치의 효과가 없다고 판단하지 마세요. 결과만 직접 재조회하세요.',
+        ACTION_STORE_FAILED: '조치 기록 확인 불가. 자동 집행하지 말고 결과만 직접 조회하세요.',
+        ACTION_RESULT_UNVERIFIED: '결과 확인 불가: 성공이나 효과 없음으로 판단하지 마세요.'
+      };
+
+      if (error || status === 'error') {
+        const code = Object.hasOwn(actionMessages, error?.code)
+          ? error.code
+          : 'ACTION_RESULT_UNVERIFIED';
+
+        add('p', '오류 코드: ' + code);
+
+        const safeMessage =
+          error?.message === actionMessages[code]
+            ? error.message
+            : actionMessages[code];
+
+        add('p', '오류 메시지: ' + safeMessage);
+      }
+
+      if (status === 'denied' || status === 'failed') {
+        const safeMessages = Object.values(actionMessages);
+
+        if (typeof message === 'string' &&
+            safeMessages.includes(message)) {
+          add('p', '처리 사유: ' + message);
+        } else if (!error) {
+          add('p', '처리 사유: 확인 가능한 상세 사유가 없습니다.');
+        }
+      }
+
+      if (status === 'idle' &&
+          message === '조치 화면을 취소했습니다. 이미 전달된 효과는 별도로 확인해야 합니다.') {
+        add('p', message);
+      }
+
+      add('h4', '현재 사건 및 조치 요청 정보');
+
+      if (typeof event?.id === 'string' && event.id.trim()) {
+        root.setAttribute('data-student-action-event', event.id);
+        field('사건 ID(event.id)', event.id);
+      }
+
+      if (Array.isArray(event?.evidence)) {
+        for (const item of event.evidence) {
+          field('근거 ID', item?.id);
+        }
+      }
+
+      field('조치 ID(actionId)', actionId);
+      field('실제 대상 ID(target.id)', target?.id);
+      field('대상 세대(generation)', target?.generation);
+
+      if (typeof receipt?.requestId === 'string' &&
+          receipt.requestId.trim()) {
+        root.setAttribute(
+          'data-student-action-request',
+          receipt.requestId
+        );
+        field('요청 ID(requestId)', receipt.requestId);
+      }
+
+      field('처리 영수증 ID(receiptId)', receipt?.receiptId);
+      field('처리 결과 버전(version)', receipt?.version);
+
+      if (receipt?.replayed === true) {
+        add('p', '기존 요청의 재전달 응답(replayed: true). 새로운 집행으로 판단하지 않습니다.');
+      }
+
+      if (receipt?.superseded === true) {
+        add('p', '이전 조회 결과(superseded)는 최신 결과를 대신하지 않습니다.');
+      }
+
+      if (status === 'prepared' || status === 'expired') {
+        field('사람 확인 기한(confirmationExpiresAt)',
+          confirmationExpiresAt);
+
+        if (!hasValue(confirmationExpiresAt)) {
+          add('p', '사람 확인 기한 확인 불가');
+        }
+      }
+
+      if (confirmed) {
+        field('효과 관측 시각(observedAt)',
+          observation.observedAt);
+      }
+
+      add('p', '조치 화면 취소는 이미 전달된 조치 효과를 되돌리지 않습니다.');
+
+      return root;
+    },
   };
 }
